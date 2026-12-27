@@ -7,6 +7,7 @@
       v: 1, created: Date.now(),
       solved: {},          // level id -> best stars (1..3)
       firstClear: {},      // level id -> true (first-clear reward given)
+      run: { top: 60, s: '' }, // endless levels: highest solved number, and the stars of the last RUN_KEEP of them (one digit each, newest last)
       hints: 3, sound: true, guide: false,
       yarn: 0,             // 실뭉치 병사 (soldiers) earned from puzzles
       coins: 0, thread: 0, // village resources
@@ -26,10 +27,24 @@
     }
     return base;
   }
+  var RUN_KEEP = 600; // the save stays this small however many levels are solved
+  function tidy(d) { // whatever was stored, run is usable afterwards
+    var r = d.run; r.top = Math.floor(r.top); if (!(r.top >= 60 && r.top < 1e9)) r.top = 60;
+    var n = Math.min(RUN_KEEP, r.top - 60); r.s = n ? r.s.replace(/[^0-3]/g, '').slice(-n) : '';
+    return d;
+  }
   var S = {
+    // stars of an endless level: 1..3, or 0 = solved but too long ago to remember / not solved
+    runStars: function (d, id) { var i = d.run.s.length - 1 - (d.run.top - id); return id > 60 && id <= d.run.top && i >= 0 ? +d.run.s.charAt(i) : 0; },
+    runSet: function (d, id, st) {
+      var r = d.run, i;
+      if (id === r.top + 1) { r.top = id; r.s = (r.s + st).slice(-RUN_KEEP); }
+      else { i = r.s.length - 1 - (r.top - id); if (id > 60 && id <= r.top && i >= 0 && st > +r.s.charAt(i)) r.s = r.s.slice(0, i) + st + r.s.slice(i + 1); }
+    },
+    RUN_KEEP: RUN_KEEP,
     data: fresh(),
     load: function () {
-      try { var raw = localStorage.getItem(KEY); if (raw) S.data = merge(fresh(), JSON.parse(raw)); } catch (e) { S.data = fresh(); }
+      try { var raw = localStorage.getItem(KEY); if (raw) S.data = tidy(merge(fresh(), JSON.parse(raw))); } catch (e) { S.data = fresh(); }
       return S.data;
     },
     save: function () { try { localStorage.setItem(KEY, JSON.stringify(S.data)); return true; } catch (e) { return false; } },

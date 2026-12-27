@@ -42,7 +42,16 @@
           <p>선끼리 겹치거나 테두리 밖으로 나가면 안 돼요. 다 이으면 실뭉치 병사가 생겨요.</p>
         </div>
       </div>
+      <div class="pager" id="pager">
+        <button class="pgb" id="pgPrev" aria-label="앞 레벨 묶음"></button>
+        <span class="pgl" id="pgLabel" role="status"></span>
+        <button class="pgb" id="pgNext" aria-label="다음 레벨 묶음"></button>
+      </div>
       <div class="levels" id="levelGrid"></div>
+      <form class="goto hidden" id="goForm" novalidate>
+        <label for="goNum">레벨 번호</label><input id="goNum" type="number" inputmode="numeric" min="1" step="1" autocomplete="off">
+        <button class="gob" type="submit">찾기</button><button class="gob now" type="button" id="goNow">지금 레벨</button>
+      </form>
     </section>
 
     <!-- play -->
@@ -53,7 +62,7 @@
           <span class="badge" id="lvBadge">레벨 1</span>
           <span class="stars-now" id="lvInfo"></span>
         </div>
-        <div class="board-wrap" id="boardWrap"><canvas id="board" aria-label="퍼즐 판"></canvas></div>
+        <div class="board-wrap" id="boardWrap"><canvas id="board" aria-label="퍼즐 판"></canvas><div class="making hidden" id="making" role="status">새 레벨을 만들고 있어요…</div></div>
         <div class="legend" id="legend"></div>
         <div class="tools">
           <button class="tbtn" id="btnUndo"><span class="ti"></span><span>되돌리기</span></button>
@@ -62,7 +71,6 @@
         </div>
         <p class="hint-tip hidden" id="hintTip"></p>
       </div>
-      <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </section>
 
     <!-- battle -->
@@ -77,6 +85,7 @@
     <button class="tab" data-v="vVillage"><span class="ti" data-i="house"></span><span>마을</span></button>
   </nav>
 
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <!-- overlays -->
   <div class="overlay hidden" id="ovWin">
     <div class="sheet win">
@@ -124,6 +133,8 @@
 <script src="js/version.js"></script>
 <script src="js/core.js"></script>
 <script src="js/levels.js"></script>
+<script src="js/gen.js"></script>
+<script src="js/endless.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/save.js"></script>
 <script src="js/art.js"></script>

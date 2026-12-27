@@ -1,18 +1,22 @@
 /* 실타래 수비대 - app shell: level list, rewards, tabs, settings, save */
 (function () {
   'use strict';
-  var A = window.Art, S = window.Save, L = window.LEVELS;
+  var A = window.Art, S = window.Save, L = window.LEVELS, EL = window.Endless, BASE = EL.BASE, PAGE = 60;
   var D = S.load();
-  var cur = null, view = 'vLevels';
+  var cur = null, view = 'vLevels', page = -1, wanted = 0; // page: which 60 levels the list shows (-1 = the ones with the next level)
   var $ = function (id) { return document.getElementById(id); };
 
   function fmt(n) { n = Math.floor(n); return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'K' : String(n); }
   // top bar: at most 4 characters so the name keeps its room on a 360 px phone (exact numbers stay in the title tooltip and the other screens)
   function short(n) { n = Math.floor(n); return n < 1000 ? String(n) : n < 1e4 ? (Math.floor(n / 100) / 10) + 'K' : n < 1e6 ? Math.floor(n / 1e3) + 'K' : n < 1e7 ? (Math.floor(n / 1e5) / 10) + 'M' : Math.floor(n / 1e6) + 'M'; }
   function stars(strikes) { return strikes === 0 ? 3 : strikes <= 2 ? 2 : 1; }
-  function unlocked(id) { return id === 1 || !!D.solved[id] || !!D.solved[id - 1]; }
-  function nextId() { for (var i = 1; i <= L.length; i++) if (!D.solved[i]) return i; return null; }
-  function reward(lv) { return { yarn: 4 + lv.pairs.length * 2, coins: 10 + lv.id * 3 }; }
+  function solvedAt(id) { return id <= BASE ? !!D.solved[id] : id <= D.run.top; }
+  function starsAt(id) { return id <= BASE ? D.solved[id] || 0 : S.runStars(D, id); }
+  function unlocked(id) { return id === 1 || solvedAt(id) || solvedAt(id - 1); }
+  function nextId() { for (var i = 1; i <= BASE; i++) if (!D.solved[i]) return i; return D.run.top + 1; }
+  // coins stop growing at level 60, so endless levels feed the army and the village without flooding them (tools/balance_sim.js)
+  function reward(lv) { return { yarn: 4 + lv.pairs.length * 2, coins: 10 + Math.min(lv.id, BASE) * 3 }; }
+  function ahead() { var n = nextId(); if (n > BASE) EL.prepare(n); if (n >= BASE) EL.prepare(n + 1); } // the next level and the one after it are made before they are asked for
 
   function refreshRes() {
     $('resYarn').textContent = short(D.yarn); $('resCoin').textContent = short(D.coins);
@@ -24,17 +28,24 @@
     $('btnSound').setAttribute('aria-label', D.sound ? '소리 끄기' : '소리 켜기');
     $('mSound').textContent = '소리: ' + (D.sound ? '켜짐' : '꺼짐');
   }
-  function grid() {
-    var h = '', nx = nextId();
-    for (var i = 0; i < L.length; i++) {
-      var id = L[i].id, s = D.solved[id] || 0, open = unlocked(id);
+  function lastPage() { return Math.floor((nextId() - 1) / PAGE); }
+  function grid() { // one page of 60 only, however many levels are solved
+    var h = '', nx = nextId(), lp = lastPage();
+    if (page < 0 || page > lp) page = lp;
+    for (var id = page * PAGE + 1; id <= (page + 1) * PAGE; id++) {
+      var s = starsAt(id), done = solvedAt(id), open = unlocked(id);
       if (!open) { h += '<button class="lv locked" aria-label="레벨 ' + id + ' 잠김" disabled>' + A.icon('lock', 18) + '<span class="sz">' + id + '</span></button>'; continue; }
       var st = '';
       for (var k = 1; k <= 3; k++) st += '<span class="' + (k <= s ? '' : 'off') + '">' + A.icon('star', 12) + '</span>';
-      h += '<button class="lv' + (id === nx ? ' next' : '') + '" data-id="' + id + '" aria-label="레벨 ' + id + (s ? ', 별 ' + s + '개' : '') + '">' + id + (s ? '<span class="st">' + st + '</span>' : '<span class="sz">' + L[i].pairs.length + '색</span>') + '</button>';
+      h += '<button class="lv' + (id === nx ? ' next' : '') + (id > 99999 ? ' far' : id > 999 ? ' long' : '') + '" data-id="' + id + '" aria-label="레벨 ' + id + (s ? ', 별 ' + s + '개' : done ? ', 완성' : '') + '">' + id + (s ? '<span class="st">' + st + '</span>' : '<span class="sz">' + (done ? '완성' : EL.colors(id) + '색') + '</span>') + '</button>';
     }
     $('levelGrid').innerHTML = h;
+    $('pgLabel').textContent = '레벨 ' + (page * PAGE + 1) + '–' + (page + 1) * PAGE;
+    $('pgPrev').disabled = page === 0; $('pgNext').disabled = page >= lp;
+    $('goForm').classList.toggle('hidden', lp < 1); $('goNum').max = nx;
+    ahead();
   }
+  function turn(p) { page = Math.max(0, Math.min(lastPage(), p)); grid(); }
   function show(v) {
     view = v;
     setTimeout(syncHist, 0);
@@ -45,30 +56,38 @@
     if (v !== 'vPlay') PuzzleUI.close();
     if (window.Battle) { if (v === 'vBattle') Battle.show(); else Battle.hide(); }
     if (window.Village) { if (v === 'vVillage') Village.show(); else Village.hide(); }
-    if (v === 'vLevels') grid();
+    if (v === 'vLevels') { page = wanted && wanted < nextId() - 1 ? Math.floor((wanted - 1) / PAGE) : -1; wanted = 0; grid(); } // back from an old level: stay on its page
     window.scrollTo(0, 0);
   }
   function play(id) {
-    cur = L[id - 1]; if (!cur || !unlocked(id)) return;
+    if (!(id >= 1) || !unlocked(id)) return;
     $('lvBadge').textContent = '레벨 ' + id;
-    $('lvInfo').textContent = cur.pairs.length + '색';
-    show('vPlay'); PuzzleUI.open(cur); refreshRes();
+    $('lvInfo').textContent = EL.colors(id) + '색';
+    wanted = id; show('vPlay'); refreshRes();
+    var lv = EL.get(id);
+    $('making').classList.toggle('hidden', !!lv);
+    if (!lv) PuzzleUI.blank();
+    EL.prepare(id, function (made) {
+      if (wanted !== id || view !== 'vPlay') return; // left again before it was ready
+      $('making').classList.add('hidden');
+      if (!made) { show('vLevels'); return; }
+      cur = made; $('lvInfo').textContent = made.pairs.length + '색'; PuzzleUI.open(made); ahead();
+    }, true);
     if (!D.guide) openGuide();
   }
   function win(lv, strikes) {
-    var st = stars(strikes), first = !D.firstClear[lv.id], rw = first ? reward(lv) : { yarn: 1, coins: 5 };
-    D.solved[lv.id] = Math.max(D.solved[lv.id] || 0, st);
-    D.firstClear[lv.id] = true;
+    var st = stars(strikes), first = lv.id <= BASE ? !D.firstClear[lv.id] : lv.id > D.run.top, rw = first ? reward(lv) : { yarn: 1, coins: 5 };
+    if (lv.id <= BASE) { D.solved[lv.id] = Math.max(D.solved[lv.id] || 0, st); D.firstClear[lv.id] = true; } else S.runSet(D, lv.id, st);
     D.yarn += rw.yarn; D.coins += rw.coins; D.stats.wins++;
     var extraHint = first && lv.id % 5 === 0 && D.hints < 9;
     if (extraHint) D.hints++;
-    S.save(); refreshRes();
+    S.save(); refreshRes(); ahead();
     var sh = '';
     for (var k = 1; k <= 3; k++) sh += '<span class="' + (k <= st ? '' : 'off') + '" style="animation-delay:' + (k * 0.15) + 's">' + A.icon('star', 40) + '</span>';
     $('winStars').innerHTML = sh;
     $('winTitle').textContent = st === 3 ? '완벽해요!' : '완성!';
     $('winText').innerHTML = '실뭉치 병사 <b>+' + rw.yarn + '</b> · 동전 <b>+' + rw.coins + '</b>' + (extraHint ? '<br>힌트 <b>+1</b>' : '') + (strikes ? '<br><span class="small">✕ ' + strikes + '번 — 0번이면 별 3개</span>' : '');
-    $('winNext').textContent = lv.id < L.length ? '다음 레벨' : '목록';
+    if (first && lv.id === BASE) $('winText').innerHTML += '<br><b>이제 61번부터 새 레벨이 끝없이 나와요!</b>';
     $('ovWin').classList.remove('hidden');
     Sfx.coin();
   }
@@ -110,11 +129,20 @@
     var tis = document.querySelectorAll('.tab .ti'); for (var i = 0; i < tis.length; i++) tis[i].innerHTML = A.icon(tis[i].getAttribute('data-i'), 24);
 
     $('levelGrid').addEventListener('click', function (e) { var b = e.target.closest('.lv'); if (b && b.getAttribute('data-id')) { Sfx.unlock(); Sfx.click(); play(+b.getAttribute('data-id')); } });
+    $('pgPrev').innerHTML = $('pgNext').innerHTML = A.icon('back', 22);
+    $('pgPrev').addEventListener('click', function () { Sfx.click(); turn(page - 1); });
+    $('pgNext').addEventListener('click', function () { Sfx.click(); turn(page + 1); });
+    $('goNow').addEventListener('click', function () { Sfx.click(); $('goNum').value = ''; turn(lastPage()); });
+    $('goForm').addEventListener('submit', function (e) {
+      e.preventDefault(); var n = Math.floor(+$('goNum').value), top = nextId(); $('goNum').blur();
+      if (!(n >= 1)) return; if (n > top) { PuzzleUI.toast('아직 ' + top + '번까지 열렸어요'); n = top; }
+      Sfx.click(); turn(Math.floor((n - 1) / PAGE)); var b = $('levelGrid').querySelector('[data-id="' + n + '"]'); if (b) { b.focus(); b.scrollIntoView({ block: 'center' }); }
+    });
     $('btnBack').addEventListener('click', function () { Sfx.click(); show('vLevels'); });
     $('btnUndo').addEventListener('click', function () { PuzzleUI.undo(); });
     $('btnRestart').addEventListener('click', function () { PuzzleUI.restart(); });
     $('btnHint').addEventListener('click', function () { if (D.hints > 0 && PuzzleUI.hint()) { D.hints--; S.save(); refreshRes(); } });
-    $('winNext').addEventListener('click', function () { $('ovWin').classList.add('hidden'); Sfx.click(); if (cur.id < L.length) play(cur.id + 1); else show('vLevels'); });
+    $('winNext').addEventListener('click', function () { $('ovWin').classList.add('hidden'); Sfx.click(); play(cur.id + 1); });
     $('winList').addEventListener('click', function () { $('ovWin').classList.add('hidden'); Sfx.click(); show('vLevels'); });
     $('guideOk').addEventListener('click', function () { D.guide = true; S.save(); $('ovGuide').classList.add('hidden'); Sfx.unlock(); Sfx.click(); });
     $('btnSound').addEventListener('click', toggleSound); $('mSound').addEventListener('click', toggleSound);
@@ -123,7 +151,7 @@
     $('mGuide').addEventListener('click', function () { $('ovMenu').classList.add('hidden'); openGuide(); });
     $('mReset').addEventListener('click', function () { $('ovMenu').classList.add('hidden'); $('ovConfirm').classList.remove('hidden'); });
     $('cNo').addEventListener('click', function () { $('ovConfirm').classList.add('hidden'); });
-    $('cYes').addEventListener('click', function () { S.reset(); D = S.data; App.D = D; $('ovConfirm').classList.add('hidden'); Sfx.setOn(D.sound); refreshRes(); show('vLevels'); PuzzleUI.toast('처음부터 다시 시작해요'); if (window.Battle && Battle.reload) Battle.reload(); if (window.Village) Village.reload && Village.reload(); });
+    $('cYes').addEventListener('click', function () { S.reset(); D = S.data; App.D = D; $('ovConfirm').classList.add('hidden'); Sfx.setOn(D.sound); refreshRes(); wanted = 0; show('vLevels'); PuzzleUI.toast('처음부터 다시 시작해요'); if (window.Battle && Battle.reload) Battle.reload(); if (window.Village) Village.reload && Village.reload(); });
     var tabs = document.querySelectorAll('.tab');
     for (var t = 0; t < tabs.length; t++) tabs[t].addEventListener('click', function () { Sfx.unlock(); Sfx.click(); show(this.getAttribute('data-v')); });
     document.addEventListener('visibilitychange', function () { if (document.hidden) { D.lastSeen = Date.now(); S.save(); Sfx.pause(); } else Sfx.resume(); });

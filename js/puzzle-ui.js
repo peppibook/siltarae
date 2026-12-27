@@ -34,6 +34,7 @@
     level = lv; pz = new Core.Puzzle(lv); fails = []; flash = null; hint = null; winT = 0; linkPulse = {}; particles = []; drawing = false; live = null;
     visible = true; resize(); legend(); loop();
   }
+  function blank() { close(); level = null; pz = null; drawing = false; visible = true; resize(); visible = false; g.clearRect(0, 0, W, W); var el = document.getElementById('legend'); if (el) el.innerHTML = ''; } // while a level is still being made
   function close() { visible = false; cancelAnimationFrame(raf); raf = 0; }
 
   function toBoard(e) { var r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; }
@@ -227,5 +228,5 @@
     toastT = setTimeout(function () { t.classList.remove('on'); }, 1600);
   }
 
-  window.PuzzleUI = { init: init, open: open, close: close, undo: undo, restart: restart, hint: showHint, toast: toast, resize: resize, get puzzle() { return pz; } };
+  window.PuzzleUI = { init: init, open: open, close: close, blank: blank, undo: undo, restart: restart, hint: showHint, toast: toast, resize: resize, get puzzle() { return pz; } };
 })();

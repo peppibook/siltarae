@@ -42,7 +42,7 @@ main { flex: 1; padding: 0 12px; }
 .hero-ball svg { display: block; animation: bob 2.4s ease-in-out infinite; }
 @keyframes bob { 50% { transform: translateY(-5px) rotate(-4deg); } }
 
-.levels { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; padding-bottom: 16px; }
+.levels { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; padding-bottom: 16px; }
 .lv { position: relative; aspect-ratio: 1; min-height: 52px; border: 0; border-radius: 16px; background: var(--paper); box-shadow: 0 4px 0 rgba(30, 60, 140, .28); font-weight: 900; font-size: 19px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .lv .st { display: flex; gap: 1px; color: #f2b705; }
 .lv .st svg { width: 12px; height: 12px; }
@@ -53,6 +53,18 @@ main { flex: 1; padding: 0 12px; }
 .lv.locked svg { width: 18px; height: 18px; }
 .lv:active:not(.locked) { transform: translateY(2px); box-shadow: 0 2px 0 rgba(30, 60, 140, .28); }
 .lv .sz { font-size: 14px; font-weight: 700; color: var(--muted); }
+.lv.long { font-size: 16px; letter-spacing: -.3px; padding: 0; } .lv.far { font-size: 14px; letter-spacing: -.5px; padding: 0; }
+/* endless levels: one page of 60 at a time */
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.pgl { background: rgba(14, 28, 84, .65); color: #fff; font-weight: 800; font-size: 16px; border-radius: 999px; padding: 8px 18px; }
+.pgb { width: 52px; height: 44px; border: 0; border-radius: 14px; background: var(--paper); color: var(--ink); display: grid; place-items: center; box-shadow: 0 4px 0 rgba(30, 60, 140, .28); }
+.pgb:disabled { opacity: .4; box-shadow: none; } #pgNext svg { transform: scaleX(-1); }
+.goto { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--paper); border-radius: var(--r); padding: 10px 12px; margin-bottom: 16px; }
+.goto label { font-size: 14px; font-weight: 700; color: var(--muted); }
+.goto input { width: 84px; height: 44px; font: inherit; font-weight: 800; text-align: center; border: 2px solid #ccd3ea; border-radius: 12px; background: #fff; color: var(--ink); }
+.gob { height: 44px; min-width: 56px; padding: 0 12px; border: 0; border-radius: 12px; background: #3563c4; color: #fff; font-weight: 800; }
+.gob.now { background: #eef1fb; color: var(--ink); }
+.making { position: absolute; inset: 0; display: grid; place-items: center; font-size: 16px; font-weight: 700; color: var(--muted); }
 
 .card { background: var(--paper); border-radius: 24px; padding: 10px 12px 12px; box-shadow: 0 8px 0 rgba(30, 60, 140, .28); }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -104,7 +116,7 @@ main { flex: 1; padding: 0 12px; }
 
 @media (min-width: 700px) {
   #app { padding-top: 12px; }
-  .levels { grid-template-columns: repeat(6, 1fr); }
+  .levels { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 
 /* ---------- battle ---------- */

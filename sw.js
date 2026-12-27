@@ -1,9 +1,9 @@
 /* 실타래 수비대 - offline cache. tools/make_web.js fills VERSION and FILES. Works under any sub-folder (relative paths). */
-var VERSION = '1.0.0-bf91551f';
-var FILES = ["./","css/style.css","icons/apple-touch-180.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","js/app.js","js/art.js","js/audio.js","js/battle.js","js/core.js","js/econ.js","js/levels.js","js/puzzle-ui.js","js/save.js","js/version.js","js/village.js","manifest.webmanifest","privacy.html","share.png"];
+var VERSION = '1.1.0-5e4d9f7b';
+var FILES = ["./","css/style.css","icons/apple-touch-180.png","icons/icon-192.png","icons/icon-512.png","icons/maskable-512.png","index.html","js/app.js","js/art.js","js/audio.js","js/battle.js","js/core.js","js/econ.js","js/endless.js","js/gen.js","js/levels.js","js/puzzle-ui.js","js/save.js","js/version.js","js/village.js","manifest.webmanifest","privacy.html","share.png"];
 var CACHE = 'siltarae-' + VERSION;
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES.map(function (f) { return new Request(f, { cache: 'reload' }); })); }) /* reload = past the browser's own 10-minute cache, or a new version could be built from old files */.then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
