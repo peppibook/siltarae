@@ -1,8 +1,8 @@
 /* 실타래 수비대 - app shell: level list, rewards, tabs, settings, save */
-(function () {
+window.Save.ready(function () {
   'use strict';
   var A = window.Art, S = window.Save, L = window.LEVELS, EL = window.Endless, BASE = EL.BASE, PAGE = 60;
-  var D = S.load();
+  var D = S.data;
   var cur = null, view = 'vLevels', page = -1, wanted = 0; // page: which 60 levels the list shows (-1 = the ones with the next level)
   var $ = function (id) { return document.getElementById(id); };
 
@@ -43,7 +43,7 @@
     $('pgLabel').textContent = '레벨 ' + (page * PAGE + 1) + '–' + (page + 1) * PAGE;
     $('pgPrev').disabled = page === 0; $('pgNext').disabled = page >= lp;
     $('goForm').classList.toggle('hidden', lp < 1); $('goNum').max = nx;
-    ahead();
+    Keep.resume(); ahead();
   }
   function turn(p) { page = Math.max(0, Math.min(lastPage(), p)); grid(); }
   function show(v) {
@@ -71,17 +71,21 @@
       if (wanted !== id || view !== 'vPlay') return; // left again before it was ready
       $('making').classList.add('hidden');
       if (!made) { show('vLevels'); return; }
-      cur = made; $('lvInfo').textContent = made.pairs.length + '색'; PuzzleUI.open(made); ahead();
+      cur = made; $('lvInfo').textContent = made.pairs.length + '색'; PuzzleUI.open(made, D.play && D.play.id === id && D.play.gen === Gen.VERSION ? D.play : null); ahead();
     }, true);
     if (!D.guide) openGuide();
   }
+  // the unfinished puzzle, written down after every change
+  function keepPlay() { var s = cur && view === 'vPlay' ? PuzzleUI.snapshot() : null; if (!s) return; s.id = cur.id; s.gen = Gen.VERSION; if (s.lines.some(Boolean) || s.strikes || s.hint >= 0) D.play = s; else if (D.play && D.play.id === cur.id) D.play = null; }
+  function keep() { keepPlay(); if (window.Battle && Battle.keep) Battle.keep(); D.lastSeen = Date.now(); return S.save(); }
   function win(lv, strikes) {
+    D.play = null;
     var st = stars(strikes), first = lv.id <= BASE ? !D.firstClear[lv.id] : lv.id > D.run.top, rw = first ? reward(lv) : { yarn: 1, coins: 5 };
     if (lv.id <= BASE) { D.solved[lv.id] = Math.max(D.solved[lv.id] || 0, st); D.firstClear[lv.id] = true; } else S.runSet(D, lv.id, st);
     D.yarn += rw.yarn; D.coins += rw.coins; D.stats.wins++;
     var extraHint = first && lv.id % 5 === 0 && D.hints < 9;
     if (extraHint) D.hints++;
-    S.save(); refreshRes(); ahead();
+    S.save(); S.askPersist(); refreshRes(); ahead();
     var sh = '';
     for (var k = 1; k <= 3; k++) sh += '<span class="' + (k <= st ? '' : 'off') + '" style="animation-delay:' + (k * 0.15) + 's">' + A.icon('star', 40) + '</span>';
     $('winStars').innerHTML = sh;
@@ -141,7 +145,7 @@
     $('btnBack').addEventListener('click', function () { Sfx.click(); show('vLevels'); });
     $('btnUndo').addEventListener('click', function () { PuzzleUI.undo(); });
     $('btnRestart').addEventListener('click', function () { PuzzleUI.restart(); });
-    $('btnHint').addEventListener('click', function () { if (D.hints > 0 && PuzzleUI.hint()) { D.hints--; S.save(); refreshRes(); } });
+    $('btnHint').addEventListener('click', function () { if (D.hints > 0 && PuzzleUI.hint()) { D.hints--; keepPlay(); S.save(); refreshRes(); } });
     $('winNext').addEventListener('click', function () { $('ovWin').classList.add('hidden'); Sfx.click(); play(cur.id + 1); });
     $('winList').addEventListener('click', function () { $('ovWin').classList.add('hidden'); Sfx.click(); show('vLevels'); });
     $('guideOk').addEventListener('click', function () { D.guide = true; S.save(); $('ovGuide').classList.add('hidden'); Sfx.unlock(); Sfx.click(); });
@@ -154,8 +158,9 @@
     $('cYes').addEventListener('click', function () { S.reset(); D = S.data; App.D = D; $('ovConfirm').classList.add('hidden'); Sfx.setOn(D.sound); refreshRes(); wanted = 0; show('vLevels'); PuzzleUI.toast('처음부터 다시 시작해요'); if (window.Battle && Battle.reload) Battle.reload(); if (window.Village) Village.reload && Village.reload(); });
     var tabs = document.querySelectorAll('.tab');
     for (var t = 0; t < tabs.length; t++) tabs[t].addEventListener('click', function () { Sfx.unlock(); Sfx.click(); show(this.getAttribute('data-v')); });
-    document.addEventListener('visibilitychange', function () { if (document.hidden) { D.lastSeen = Date.now(); S.save(); Sfx.pause(); } else Sfx.resume(); });
-    window.addEventListener('pagehide', function () { D.lastSeen = Date.now(); S.save(); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) { keep(); Sfx.pause(); } else if (S.isStale()) S.newer(); else Sfx.resume(); });
+    window.addEventListener('pagehide', keep);
+    window.addEventListener('pageshow', function (e) { if (e.persisted && S.isStale()) S.newer(); });
     window.addEventListener('popstate', onBack);
     var mo = new MutationObserver(function () { setTimeout(syncHist, 0); });
     OVS.forEach(function (id) { mo.observe($(id), { attributes: true, attributeFilter: ['class'] }); });
@@ -163,7 +168,7 @@
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) { window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { }); }); }
   }
   // Back button (Android, browser): one extra history entry while something is open; back closes the top thing.
-  var pushed = false, ignorePop = false, OVS = ['ovConfirm', 'ovMenu', 'ovGuide', 'ovWin'];
+  var pushed = false, ignorePop = false, OVS = ['ovConfirm', 'ovSwap', 'ovMove', 'ovWho', 'ovMenu', 'ovGuide', 'ovWin'];
   function topOverlay() { for (var i = 0; i < OVS.length; i++) if (!$(OVS[i]).classList.contains('hidden')) return OVS[i]; return null; }
   function deep() { return !!topOverlay() || view !== 'vLevels'; }
   function syncHist() {
@@ -184,11 +189,11 @@
   }
   function toggleSound() { D.sound = !D.sound; Sfx.setOn(D.sound); S.save(); refreshRes(); if (D.sound) Sfx.click(); }
 
-  window.App = { D: D, save: function () { S.save(); refreshRes(); }, refresh: refreshRes, play: play, show: show, toast: function (m) { PuzzleUI.toast(m); }, fmt: fmt, fmt100: function (x) { return x < 100 ? x.toFixed(2) : fmt(x); }, get data() { return S.data; } };
+  window.App = { D: D, save: function () { S.save(); refreshRes(); }, refresh: refreshRes, play: play, show: show, keep: keep, toast: function (m, ms) { PuzzleUI.toast(m, ms); }, fmt: fmt, fmt100: function (x) { return x < 100 ? x.toFixed(2) : fmt(x); }, get data() { return S.data; } };
   Sfx.setOn(D.sound);
-  PuzzleUI.init({ onWin: win, onState: function () { } });
-  bind(); refreshRes(); grid();
+  PuzzleUI.init({ onWin: win, onState: function () { keepPlay(); S.save(); } });
+  Keep.bind(); bind(); refreshRes(); grid();
   $('appVer').textContent = '버전 ' + (window.APP_VERSION || '');
   if (window.Battle) Battle.mount($('vBattle'));
   if (window.Village) Village.mount($('vVillage'));
-})();
+});

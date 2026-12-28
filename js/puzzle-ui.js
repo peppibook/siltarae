@@ -30,9 +30,27 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  function open(lv) {
+  // {lines, order, strikes, hint}: what is needed to go on later. A line that is being drawn is left out; the old line it replaces is kept.
+  function snapshot() {
+    if (!pz) return null; var a = pz.active;
+    return { lines: pz.lines.map(function (l, i) { l = l || (a && a.pair === i ? a.prev : null); return l ? l.map(function (q) { return [Math.round(q[0] * 1e4) / 1e4, Math.round(q[1] * 1e4) / 1e4]; }) : null; }), order: pz.history.map(function (h) { return h.pair; }), strikes: pz.strikes, hint: hint && !hint.fade ? hint.pair : -1 };
+  }
+  function goOn(s) { // lines were checked when they were drawn; here only: is it a line between the two dots of this colour?
+    var n = 0, near = function (q, d) { return Core.dist(q[0], q[1], d.x, d.y) < 0.001; }, num = function (q) { return Array.isArray(q) && q.length === 2 && isFinite(q[0]) && isFinite(q[1]) && typeof q[0] === 'number' && typeof q[1] === 'number'; };
+    if (!Array.isArray(s.lines) || s.lines.length !== pz.lines.length) return;
+    s.lines.forEach(function (l, i) { if (!Array.isArray(l) || l.length < 2 || !l.every(num)) return; var a = pz.dots[2 * i], b = pz.dots[2 * i + 1], e = l[l.length - 1]; if ((near(l[0], a) && near(e, b)) || (near(l[0], b) && near(e, a))) { pz.lines[i] = l; n++; } });
+    var seen = {}, o = Array.isArray(s.order) ? s.order.slice().reverse().filter(function (p) { return pz.lines[p] && !seen[p] && (seen[p] = 1); }).reverse() : [];
+    for (var i = 0; i < pz.lines.length; i++) if (pz.lines[i] && !seen[i]) o.unshift(i);
+    pz.history = o.map(function (p) { return { pair: p, prev: null }; });
+    pz.strikes = s.strikes >= 0 ? Math.floor(s.strikes) : 0;
+    if (level.sol[s.hint] && !pz.lines[s.hint]) hint = { pair: s.hint, t: performance.now(), pts: level.sol[s.hint] };
+    if (n || pz.strikes || hint) toast('하던 그대로 이어서 해요');
+  }
+  function open(lv, saved) {
     level = lv; pz = new Core.Puzzle(lv); fails = []; flash = null; hint = null; winT = 0; linkPulse = {}; particles = []; drawing = false; live = null;
+    if (saved) goOn(saved);
     visible = true; resize(); legend(); loop();
+    if (pz.solved()) finish(); // closed in the moment after the last line
   }
   function blank() { close(); level = null; pz = null; drawing = false; visible = true; resize(); visible = false; g.clearRect(0, 0, W, W); var el = document.getElementById('legend'); if (el) el.innerHTML = ''; } // while a level is still being made
   function close() { visible = false; cancelAnimationFrame(raf); raf = 0; }
@@ -88,17 +106,17 @@
     Sfx.link(pair);
     if (hint && hint.pair === pair) hint = null;
     state(); legend();
-    if (pz.solved()) {
-      winT = performance.now();
-      burst();
-      setTimeout(function () { Sfx.win(); onWin && onWin(level, pz.strikes); }, 750);
-    }
+    if (pz.solved()) finish();
     kick();
+  }
+  function finish() {
+    var mine = pz; winT = performance.now(); burst(); kick();
+    setTimeout(function () { if (pz !== mine || !winT) return; Sfx.win(); onWin && onWin(level, pz.strikes); }, 750);
   }
   function state() { onState && onState(pz); }
 
   function undo() { if (!pz || winT) return; if (pz.undo()) { Sfx.click(); legend(); state(); kick(); } else toast('되돌릴 실이 없어요'); }
-  function restart() { if (!pz || winT) return; pz.restart(); hint = null; fails = []; Sfx.click(); legend(); state(); kick(); }
+  function restart() { if (!pz || winT) return; pz.restart(); pz.strikes = 0; hint = null; fails = []; Sfx.click(); legend(); state(); kick(); }
   // hint = the stored solution of one colour that is not connected yet (any order works: the lines never cross)
   function showHint() {
     if (!pz || winT) return false;
@@ -222,11 +240,11 @@
     for (var j = 0; j < cs.length; j++) { var k = +cs[j].getAttribute('data-m'); A.drawMark(cs[j].getContext('2d'), A.MARKS[k], 8, 8, 8); }
   }
   var toastT = 0;
-  function toast(msg) {
+  function toast(msg, ms) {
     var t = document.getElementById('toast'); if (!t) return;
     t.textContent = msg; t.classList.add('on'); clearTimeout(toastT);
-    toastT = setTimeout(function () { t.classList.remove('on'); }, 1600);
+    toastT = setTimeout(function () { t.classList.remove('on'); }, ms || 1600);
   }
 
-  window.PuzzleUI = { init: init, open: open, close: close, blank: blank, undo: undo, restart: restart, hint: showHint, toast: toast, resize: resize, get puzzle() { return pz; } };
+  window.PuzzleUI = { init: init, open: open, snapshot: snapshot, close: close, blank: blank, undo: undo, restart: restart, hint: showHint, toast: toast, resize: resize, get puzzle() { return pz; } };
 })();

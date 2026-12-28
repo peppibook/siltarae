@@ -4,10 +4,11 @@
   var E = window.Econ, A = window.Art;
   var W = 360, H = 410, BX = W / 2, BY = 112, CX = W / 2, CY = 318;
   var el, cv, g, raf = 0, visible = false, last = 0, dpr = 1;
-  var mode = 'idle';            // idle | fight | won | lost
+  var mode = 'idle';            // idle | fight | won | lost | paused (a wave that was running when the game was closed)
   var hp = 0, maxHp = 1, tLeft = E.WAVE_TIME, auto = true, nextAt = 0, clock = 0;
   var men = [], shots = [], drops = [], pops = [], bits = [];
   var flash = 0, shake = 0, dropTimer = 4, lastShotSfx = 0, dmgAcc = 0, popT = 0;
+  var kept = 0;
   var fps = { frames: 0, t0: 0, now: 0, min: 999, samples: [] };
   var speed = 1; // test hook only (Battle.test.speed)
   var FONT = '', bg = null, sprites = {}, work = { n: 0, sum: 0, max: 0, last: [] };
@@ -56,19 +57,29 @@
     maxHp = E.bossHp(B().wave); hp = maxHp; tLeft = E.WAVE_TIME; mode = 'fight';
     shots = []; drops = []; pops = []; bits = []; dropTimer = 3.5; dmgAcc = 0; popT = 0;
     for (var i = 0; i < men.length; i++) men[i].stun = 0;
+    keep(); App.save();
     Sfx.unlock(); Sfx.click(); ui();
   }
+  // a running wave is written down every second; after closing it goes on with the same boss health and the same seconds
+  function keep() { if (mode === 'fight') D().fight = { wave: B().wave, hp: hp, t: tLeft }; else if (mode !== 'paused') D().fight = null; }
+  function pick() {
+    var f = D().fight; if (!f) return; var full = E.bossHp(B().wave);
+    if (f.wave !== B().wave || !(f.hp > 0 && f.hp <= full && f.t > 0 && f.t <= E.WAVE_TIME)) { D().fight = null; return; }
+    mode = 'paused'; maxHp = full; hp = f.hp; tLeft = f.t;
+    banner('하던 물결 ' + f.wave, '먹물이 체력과 남은 ' + Math.ceil(tLeft) + '초가 하던 그대로예요. 잃은 것은 없어요.');
+  }
+  function resume() { layout(); if (!men.length) return; shots = []; drops = []; pops = []; bits = []; dropTimer = 3.5; mode = 'fight'; Sfx.unlock(); Sfx.click(); ui(); }
   function winWave() {
     var w = B().wave, c = E.waveCoins(w), th = E.waveThread(w);
     D().coins += c; D().thread += th; D().stats.waves = (D().stats.waves || 0) + 1;
     B().wave = w + 1; B().best = Math.max(B().best, B().wave);
-    App.save(); mode = 'won'; nextAt = clock + 1.8; Sfx.boom(); setTimeout(function () { Sfx.coin(); }, 350);
+    D().fight = null; App.save(); mode = 'won'; nextAt = clock + 1.8; Sfx.boom(); setTimeout(function () { Sfx.coin(); }, 350);
     for (var i = 0; i < 46; i++) { var a = Math.random() * 6.283, s = 60 + Math.random() * 180; bits.push({ x: BX, y: BY, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, life: 1 + Math.random() * 0.6, r: 3 + Math.random() * 6 }); }
     banner('물결 ' + w + ' 승리!', '동전 +' + c + (th ? ' · 실타래 +' + th : ''));
     ui();
   }
   function loseWave() {
-    mode = 'lost'; Sfx.fail();
+    mode = 'lost'; D().fight = null; App.save(); Sfx.fail();
     banner('시간이 다 됐어요', '아래에서 강화하거나, 마을 훈련장·망루를 올리거나, 퍼즐로 병사를 모아 다시 도전해요');
     ui();
   }
@@ -79,7 +90,7 @@
     if (mode === 'won' && clock >= nextAt) { $('btBanner').classList.add('hidden'); if (auto && visible) startWave(); else { mode = 'idle'; ui(); } }
     var a = E.army(B(), D().yarn, D().village);
     if (mode === 'fight') {
-      tLeft -= dt;
+      tLeft -= dt; if (clock - kept > 1) { kept = clock; keep(); Save.save(); }
       for (var i = 0; i < men.length; i++) {
         var m = men[i];
         if (m.stun > 0) { m.stun -= dt; continue; }
@@ -160,7 +171,7 @@
     g.fillStyle = '#fff'; rr(x, y, bw, 16, 8); g.fill();
     if (f > 0) { var grd = g.createLinearGradient(x, 0, x + bw, 0); grd.addColorStop(0, '#ff5d6c'); grd.addColorStop(1, '#ff9a6b'); g.fillStyle = grd; rr(x, y, Math.max(16, bw * f), 16, 8); g.fill(); }
     g.fillStyle = '#1f2540'; g.font = '800 13px ' + FONT; g.textAlign = 'center'; g.textBaseline = 'middle';
-    var shown = mode === 'fight' || mode === 'lost' || mode === 'won' ? Math.max(0, Math.ceil(hp)) : maxHp;
+    var shown = mode === 'fight' || mode === 'lost' || mode === 'won' || mode === 'paused' ? Math.max(0, Math.ceil(hp)) : maxHp;
     g.fillText('먹물이 ' + App.fmt(shown) + ' / ' + App.fmt(maxHp), W / 2, y + 8.5);
   }
   function rr(x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
@@ -242,8 +253,10 @@
     if (a.field <= 0) { go.textContent = '퍼즐을 풀어 병사 모으기'; go.dataset.act = 'puzzle'; go.disabled = false; }
     else if (mode === 'fight') { go.textContent = '싸우는 중…'; go.dataset.act = ''; go.disabled = true; }
     else if (mode === 'won' && auto) { go.textContent = '곧 물결 ' + w + ' 시작…'; go.dataset.act = ''; go.disabled = true; }
+    else if (mode === 'paused') { go.textContent = '이어서 싸우기'; go.dataset.act = 'resume'; go.disabled = false; }
     else { go.textContent = mode === 'lost' ? '다시 도전' : '물결 ' + w + ' 시작'; go.dataset.act = 'start'; go.disabled = false; }
-    if (mode !== 'fight') { $('btTimeBar').style.width = '100%'; $('btTime').textContent = E.WAVE_TIME + '초'; $('btTimeBar').classList.remove('low'); }
+    if (mode === 'paused') timerUi();
+    else if (mode !== 'fight') { $('btTimeBar').style.width = '100%'; $('btTime').textContent = E.WAVE_TIME + '초'; $('btTimeBar').classList.remove('low'); }
     $('btAuto').classList.toggle('on', auto); $('btAuto').setAttribute('aria-pressed', auto ? 'true' : 'false');
     var h = '';
     UPS.forEach(function (u) {
@@ -292,11 +305,12 @@
         '<p class="bt-note">퍼즐을 처음 풀 때마다 실뭉치 병사가 늘어요. 자리보다 많은 병사는 예비로 남아 한 발 피해를 조금씩 올려 줘요. 마을 훈련장과 망루도 병사를 세게 해 줘요.</p>';
       cv = $('btCv'); g = cv.getContext('2d'); resize();
       window.addEventListener('resize', resize);
-      $('btGo').addEventListener('click', function () { var act = this.dataset.act; if (act === 'puzzle') { Sfx.click(); App.show('vLevels'); } else if (act === 'start') { $('btBanner').classList.add('hidden'); startWave(); } });
+      $('btGo').addEventListener('click', function () { var act = this.dataset.act; if (act === 'puzzle') { Sfx.click(); App.show('vLevels'); } else if (act === 'start') { $('btBanner').classList.add('hidden'); startWave(); } else if (act === 'resume') { $('btBanner').classList.add('hidden'); resume(); } });
       $('btAuto').addEventListener('click', function () { auto = !auto; Sfx.click(); ui(); });
       $('btUps').addEventListener('click', function (ev) { var b = ev.target.closest('.up'); if (b && !b.disabled) buy(b.getAttribute('data-k')); });
-      ui();
+      pick(); ui();
     },
+    keep: keep,
     show: function () { visible = true; last = 0; ui(); if (!raf) raf = requestAnimationFrame(frame); },
     hide: function () { visible = false; if (raf) { cancelAnimationFrame(raf); raf = 0; } },
     reload: function () { mode = 'idle'; shots = []; drops = []; pops = []; bits = []; $('btBanner') && $('btBanner').classList.add('hidden'); ui(); },
